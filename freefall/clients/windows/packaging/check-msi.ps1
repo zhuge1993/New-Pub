@@ -116,6 +116,14 @@ $Python = Join-Path $InstallDir "brain\python\python.exe"
 if ($LASTEXITCODE -ne 0) { throw "the installed brain does not import" }
 
 Write-Host "uninstall"
+$env:FREEFALL_MODELS_DIR = Join-Path $env:RUNNER_TEMP 'freefall-local-stt-fixture'
+& $Python -I -B -m freefall.cli speech-model install whisper:small
+if ($LASTEXITCODE -ne 0) { throw "speech model provisioning failed" }
+& $Python -I -B (Join-Path $PSScriptRoot '..\..\..\scripts\ci\smoke_windows_local_voice.py') (Join-Path $PSScriptRoot '..\..\..\tests\fixtures\voice\en_stop.wav')
+if ($LASTEXITCODE -ne 0) { throw "installed local inference failed" }
+foreach ($launcher in @('freefall-local-voice.cmd','freefall-speech-setup.cmd')) {
+  if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $launcher))) { throw "missing voice launcher: $launcher" }
+}
 Invoke-Msiexec @("/x", "`"$Msi`"", "/qn", "/norestart", "/l*v", "`"$(Join-Path $Logs 'uninstall.log')`"")
 if (Get-AppsEntry) { throw "Apps and features still lists Freefall after uninstall" }
 if (Test-Path -LiteralPath $Shortcut) { throw "the Start menu entry is still there after uninstall" }
