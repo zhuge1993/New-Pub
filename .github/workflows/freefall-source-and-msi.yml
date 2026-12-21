@@ -34,13 +34,13 @@ jobs:
         run: |
           set -euo pipefail
           source_sha=8fc22dd0255aebf05d1aa777dd2920ebdcdd472a
-          source_tree=8fc22dd0255aebf05d1aa777dd2920ebdcdd472a
+          source_tree=9a9b4b4b45d956b439a9983230abb4a4593e54d0
           branch=import/freefall-v0.3.0
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
           git clone --depth=1 --branch v0.3.0 https://github.com/walidboulanouar/freefall.git "$tmp/upstream"
           test "$(git -C "$tmp/upstream" rev-parse HEAD)" = "$source_sha"
-          test "$(git -C "$tmp/upstream" rev-parse HEAD^{tree})" = "$source_tree"
+          test "$(git -C "$tmp/upstream" rev-parse HEAD^{tree})" = "$source_tree" || { echo "Verified tag did not match the expected source tree." >&2; exit 1; }
           test ! -e freefall
           mkdir freefall
           git -C "$tmp/upstream" archive HEAD | tar --exclude='.github' --exclude='.github/*' --exclude='./.github' --exclude='./.github/*' -xf - -C freefall
