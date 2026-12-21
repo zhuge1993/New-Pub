@@ -2,6 +2,7 @@
 import asyncio
 import sys
 import wave
+import sounddevice  # import PortAudio; no device access in CI
 from freefall.audio.local_speech import LocalTranscription, runtime_available
 
 if not runtime_available():

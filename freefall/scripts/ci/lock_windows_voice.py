@@ -29,6 +29,7 @@ for name in sorted(pins.keys() - prior.keys()):
                      if x["filename"].endswith(("-win_amd64.whl", "-any.whl")) and not x.get("yanked")})
     if not hashes or any(not re.fullmatch(r"[0-9a-f]{64}", h) for h in hashes):
         raise SystemExit(f"No Windows or universal wheel hashes: {name}=={version}")
-    rows.append(f"{name}=={version} " + " ".join(f"--hash=sha256:{h}" for h in hashes))
+    continuation = " " + chr(92) + "\n    "
+    rows.append(continuation.join([f"{name}=={version}", *[f"--hash=sha256:{h}" for h in hashes]]))
 lock.write_text(original.rstrip() + "\n\n" + "\n".join(rows) + "\n", encoding="utf-8")
 tool.check_target_lock("windows", root)
