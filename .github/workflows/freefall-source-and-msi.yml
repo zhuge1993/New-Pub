@@ -1,0 +1,98 @@
+name: Freefall source import and Windows MSI verification
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/freefall-source-and-msi.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: freefall-v030-source-and-msi
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      snapshot: ${{ steps.import.outputs.snapshot }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: import
+        name: Import the exact MIT-licensed release source without upstream workflows
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source_sha=8fc22dd0255aebf05d1aa777dd2920ebdcdd472a
+          source_tree=8fc22dd0255aebf05d1aa777dd2920ebdcdd472a
+          branch=import/freefall-v0.3.0
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          git clone --depth=1 --branch v0.3.0 https://github.com/walidboulanouar/freefall.git "$tmp/upstream"
+          test "$(git -C "$tmp/upstream" rev-parse HEAD)" = "$source_sha"
+          test "$(git -C "$tmp/upstream" rev-parse HEAD^{tree})" = "$source_tree"
+          test ! -e freefall
+          mkdir freefall
+          git -C "$tmp/upstream" archive HEAD | tar --exclude='.github' --exclude='.github/*' --exclude='./.github' --exclude='./.github/*' -xf - -C freefall
+          test -s freefall/LICENSE
+          test -s freefall/pyproject.toml
+          test ! -e freefall/.github
+          printf '%s\n' '# Freefall 0.3.0 source snapshot' '' "Upstream: https://github.com/walidboulanouar/freefall/tree/$source_sha" '' 'The MIT notice is in freefall/LICENSE. Upstream workflows are deliberately not copied. This is a source snapshot, not a mirror of upstream Git history.' > FREEFALL-SOURCE.md
+          git add -f -- freefall FREEFALL-SOURCE.md
+          git -c user.name='New-Pub source importer' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Import Freefall v0.3.0 source snapshot'
+          snapshot=$(git rev-parse HEAD)
+          header=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $header" push "https://github.com/$GITHUB_REPOSITORY.git" "$snapshot:refs/heads/$branch"
+          printf 'snapshot=%s\n' "$snapshot" >> "$GITHUB_OUTPUT"
+
+  windows-msi:
+    needs: source
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.source.outputs.snapshot }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Set up upstream's pinned Rust
+        shell: bash
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal --no-self-update
+          rustup default 1.98.1
+      - name: Build the Windows MSI and verify install, imports, and uninstall
+        shell: pwsh
+        working-directory: freefall
+        run: |
+          & clients/windows/packaging/build-msi.ps1 -HostPython python -Version '0.3.0'
+          if ($LASTEXITCODE -ne 0) { throw 'MSI build failed' }
+          $msi = 'clients/windows/packaging/out/Freefall-0.3.0-x64.msi'
+          python -I scripts/ci/check_msi.py tables $msi
+          if ($LASTEXITCODE -ne 0) { throw 'MSI table validation failed' }
+          & clients/windows/packaging/check-msi.ps1 -Msi $msi -Version '0.3.0'
+          if ($LASTEXITCODE -ne 0) { throw 'MSI smoke test failed' }
+          Write-Host 'FREEFALL_WINDOWS_INSTALL_UNINSTALL_OK'
+          $hash = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash
+          "$hash  Freefall-0.3.0-x64.msi" | Set-Content 'clients/windows/packaging/out/SHA256SUMS' -Encoding ascii
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Freefall-0.3.0-windows-x64-tested
+          path: |
+            freefall/clients/windows/packaging/out/Freefall-0.3.0-x64.msi
+            freefall/clients/windows/packaging/out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
