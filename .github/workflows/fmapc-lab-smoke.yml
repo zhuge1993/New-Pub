@@ -1,0 +1,28 @@
+name: FMAPC Lab known-answer Windows smoke
+on:
+  push:
+    branches: [test/fmapc-lab-windows-smoke]
+    paths: ['.github/workflows/fmapc-lab-smoke.yml', 'fmapc-lab/fixture/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  known-answer:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: fmapc-lab/fixture
+      - name: Build and verify known-answer EXE and DLL
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $vs) { throw 'MSVC not found' }
+          $module = Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll'
+          Import-Module $module
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          & ./fmapc-lab/fixture/build-and-check.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP ('fmapc-' + $env:GITHUB_RUN_ID + '-' + $env:GITHUB_RUN_ATTEMPT))
