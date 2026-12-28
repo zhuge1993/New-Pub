@@ -2,7 +2,7 @@ name: FMAPC Lab known-answer Windows smoke
 on:
   push:
     branches: [test/fmapc-lab-windows-smoke]
-    paths: ['.github/workflows/fmapc-lab-smoke.yml', 'fmapc-lab/fixture/**']
+    paths: ['.github/workflows/fmapc-lab-smoke.yml', 'fmapc-lab/fixture/**', 'fmapc-lab/manager/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,7 +14,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: fmapc-lab/fixture
+          sparse-checkout: |
+            fmapc-lab/fixture
+            fmapc-lab/manager
+      - name: Test FMAPC Lab management layer on Windows
+        working-directory: fmapc-lab/manager
+        shell: pwsh
+        run: |
+          python --version
+          python -m unittest -v test_lab test_manager
+          if ($LASTEXITCODE -ne 0) { throw 'Management tests failed' }
       - name: Build and verify known-answer EXE and DLL
         shell: pwsh
         run: |
